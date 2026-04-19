@@ -1,0 +1,10 @@
+[template]
+cargo_generate_version = ">=0.10.0"
+
+[placeholders.compute]
+type = "bool"
+prompt = "Include a compute shader?"
+default = false
+
+[conditional.'!compute']
+ignore = ["src/compute.rs", "shaders/compute.wgsl"]
