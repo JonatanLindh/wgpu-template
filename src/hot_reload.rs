@@ -3,7 +3,11 @@ use std::collections::HashMap;
 use crate::gpu::GpuContext;
 use crate::shaders::ShaderEntry;
 
+{% if web %}
+#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+{% else %}
 #[cfg(debug_assertions)]
+{% endif %}
 mod inner {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,7 +55,11 @@ mod inner {
     }
 }
 
+{% if web %}
+#[cfg(any(not(debug_assertions), target_arch = "wasm32"))]
+{% else %}
 #[cfg(not(debug_assertions))]
+{% endif %}
 mod inner {
     pub struct ShaderWatcher;
 
@@ -73,11 +81,11 @@ pub fn reload_shader_module(ctx: &GpuContext, entry: ShaderEntry) -> Option<wgpu
         std::fs::read_to_string(path)
     }) {
         Ok(module) => {
-            eprintln!("Reloaded {:?}", entry);
+            tracing::info!("Reloaded {:?}", entry);
             Some(module)
         }
         Err(e) => {
-            eprintln!("Shader reload error ({:?}): {e}", entry);
+            tracing::error!("Shader reload error ({:?}): {e}", entry);
             None
         }
     }

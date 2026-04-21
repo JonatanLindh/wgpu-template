@@ -1,7 +1,6 @@
 use std::sync::Arc;
-use std::time::Instant;
 
-use pollster::FutureExt;
+use web_time::Instant;
 use winit::{
     application::ApplicationHandler, event::WindowEvent, event_loop::ActiveEventLoop,
     window::Window,
@@ -165,9 +164,33 @@ impl ActiveState {
     }
 }
 
+fn spawn_gpu_init(
+    tx: flume::Sender<ActiveState>,
+    window: Arc<Window>,
+    egui_ctx: egui::Context,
+) {
+    let win = Arc::clone(&window);
+    let future = async move {
+        let state = ActiveState::new(win, &egui_ctx).await;
+        let _ = tx.send_async(state).await;
+        window.request_redraw();
+    };
+
+    {% if web %}
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(future);
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(|| pollster::block_on(future));
+    {% else %}
+    std::thread::spawn(|| pollster::block_on(future));
+    {% endif %}
+}
+
 pub struct App {
     egui_ctx: egui::Context,
     state: Option<ActiveState>,
+    tx: flume::Sender<ActiveState>,
+    rx: flume::Receiver<ActiveState>,
     start_time: Instant,
     last_frame: Instant,
     fps: f32,
@@ -184,9 +207,12 @@ impl App {
         let egui_ctx = egui::Context::default();
         egui_ctx.set_visuals(egui::Visuals::dark());
         let now = Instant::now();
+        let (tx, rx) = flume::bounded(1);
         Self {
             egui_ctx,
             state: None,
+            tx,
+            rx,
             start_time: now,
             last_frame: now,
             fps: 0.0,
@@ -203,9 +229,23 @@ impl ApplicationHandler for App {
                     .unwrap(),
             );
 
-            let state = ActiveState::new(window, &self.egui_ctx).block_on();
-            state.gpu.window.request_redraw();
-            self.state = Some(state);
+            {% if web %}
+            #[cfg(target_arch = "wasm32")]
+            {
+                use winit::platform::web::WindowExtWebSys;
+                let canvas = window.canvas().expect("should have a canvas");
+                web_sys::window()
+                    .unwrap()
+                    .document()
+                    .unwrap()
+                    .body()
+                    .unwrap()
+                    .append_child(&canvas)
+                    .unwrap();
+            }
+            {% endif %}
+
+            spawn_gpu_init(self.tx.clone(), window, self.egui_ctx.clone());
         }
     }
 
@@ -215,6 +255,13 @@ impl ApplicationHandler for App {
         window_id: winit::window::WindowId,
         event: WindowEvent,
     ) {
+        // Pick up newly initialized state from the async init channel
+        if self.state.is_none() {
+            if let Ok(state) = self.rx.try_recv() {
+                self.state = Some(state);
+            }
+        }
+
         let Some(state) = &mut self.state else { return };
 
         if state.gpu.window.id() != window_id {
@@ -267,18 +314,23 @@ impl ApplicationHandler for App {
                             .load(std::sync::atomic::Ordering::Relaxed)
                         {
                             let window = Arc::clone(&state.gpu.window);
-                            *state = ActiveState::new(window, &self.egui_ctx).block_on();
+                            self.state = None;
+                            spawn_gpu_init(
+                                self.tx.clone(),
+                                window,
+                                self.egui_ctx.clone(),
+                            );
                         } else {
                             state.gpu.recreate_surface();
                         }
                         return;
                     }
                     wgpu::CurrentSurfaceTexture::Timeout => {
-                        eprintln!("Surface texture timeout");
+                        tracing::warn!("Surface texture timeout");
                         return;
                     }
                     _ => {
-                        eprintln!("Dropped frame");
+                        tracing::warn!("Dropped frame");
                         return;
                     }
                 };

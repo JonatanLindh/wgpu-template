@@ -6,5 +6,13 @@ type = "bool"
 prompt = "Include a compute shader?"
 default = false
 
+[placeholders.web]
+type = "bool"
+prompt = "Include web/WASM support?"
+default = false
+
 [conditional.'!compute']
 ignore = ["src/compute.rs", "shaders/compute.wgsl"]
+
+[conditional.'!web']
+ignore = ["index.html", "Trunk.toml"]

@@ -16,6 +16,7 @@
         nativeBuildInputs = with pkgs; [
           pkg-config
           mold
+          {% if web %}trunk{% endif %}
         ];
 
         buildInputs = with pkgs; [

@@ -5,16 +5,35 @@ edition = "2024"
 
 [dependencies]
 bytemuck = { version = "1.25.0", features = ["derive"] }
-color-eyre = "0.6.5"
-egui = "0.34.1"
-egui-wgpu = "0.34.1"
-egui-winit = "0.34.1"
-glam = "0.32.1"
+color-eyre = "0.6"
+egui = "0.34"
+egui-wgpu = "0.34"
+{% unless web %}egui-winit = "0.34"{% endunless %}
+flume = "0.12"
+glam = "0.32"
 naga_oil = "0.22"
-notify = "8"
-pollster = "0.4.0"
+tracing = "0.1"
+web-time = "1.1"
 wgpu = { version = "29.0.1", features = ["naga-ir"] }
 winit = "0.30.13"
+
+{% if web %}
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+egui-winit = "0.34"
+{% endif %}
+notify = "8"
+pollster = "0.4.0"
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
+
+{% if web %}
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = "0.1"
+egui-winit = { version = "0.34", default-features = false, features = ["bytemuck", "links"] }
+tracing-wasm = "0.2"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement"] }
+{% endif %}
 
 [build-dependencies]
 wgsl_bindgen = "0.22.2"
